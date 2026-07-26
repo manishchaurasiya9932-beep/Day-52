@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EduReplay — AI Lecture Revision</title>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import {
+    getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword,
+    signOut, onAuthStateChanged
+  } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+  import {
+    getFirestore, doc, setDoc, getDoc, collection, addDoc, getDocs,
+    deleteDoc, query, orderBy, updateDoc
+  } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+  /* ============================================================
+     PASTE YOUR FIREBASE CONFIG HERE  THIS IS THE ONLY
+     THING YOU NEED TO EDIT. Get it from:
+     Firebase Console -> Project Settings -> Your apps -> Web app
+     ============================================================ */
+  const firebaseConfig = {
+    apiKey: "PASTE_YOUR_API_KEY_HERE",
+    authDomain: "PASTE_YOUR_AUTH_DOMAIN_HERE",
+    projectId: "PASTE_YOUR_PROJECT_ID_HERE",
+    storageBucket: "PASTE_YOUR_STORAGE_BUCKET_HERE",
+    messagingSenderId: "PASTE_YOUR_SENDER_ID_HERE",
+    appId: "PASTE_YOUR_APP_ID_HERE"
+  };
+  /* ============================================================ */
+
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db = getFirestore(app);
+
+  window.__fb = {
+    auth, db,
+    createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged,
+    doc, setDoc, getDoc, collection, addDoc, getDocs, deleteDoc, query, orderBy, updateDoc
+  };
+
+  window.dispatchEvent(new Event("firebase-ready"));
+</script>
+
+<style>
+  :root{
+    --navy:#0F1631; --navy2:#1B2340; --card:#1E2748; --card-border:#2A335A;
+    --orange:#E8622C; --white:#F5F6FA; --gray:#AEB4C7; --green:#34B37E; --red:#D6534A;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0; background:var(--navy); color:var(--white); font-family:'Segoe UI', Arial, sans-serif; line-height:1.5;}
+  .wrap{max-width:820px; margin:0 auto; padding:24px;}
+  .hidden{display:none !important;}
+  h1{font-size:24px; margin:0;}
+  h1 span{color:var(--orange);}
+  .topbar{display:flex; align-items:center; justify-content:space-between; padding:16px 24px; border-bottom:1px solid var(--card-border);}
+  .topbar button{background:none; border:1px solid var(--card-border); color:var(--gray); padding:8px 14px; border-radius:8px; cursor:pointer; font-size:13px;}
+  .topbar button:hover{color:var(--white); border-color:var(--orange);}
+  .card{background:var(--card); border:1px solid var(--card-border); border-radius:12px; padding:24px; margin-bottom:16px;}
+  input, textarea{
+    width:100%; background:var(--navy2); border:1px solid var(--card-border); color:var(--white);
+    padding:10px 12px; border-radius:8px; font-size:14px; margin-bottom:12px; font-family:inherit;
+  }
+  textarea{min-height:160px; resize:vertical;}
+  button.primary{
+    background:var(--orange); color:var(--navy); border:none; padding:12px 22px;
+    border-radius:8px; font-weight:700; cursor:pointer; font-size:14px;
+  }
+  button.primary:hover{opacity:0.9;}
+  button.link{background:none; border:none; color:var(--orange); cursor:pointer; font-size:13px; padding:0;}
+  .error-msg{color:var(--red); font-size:13px; margin:-6px 0 12px;}
+  .empty-state{color:var(--gray); font-style:italic; text-align:center; padding:40px 0;}
+  .history-item{
+    display:flex; justify-content:space-between; align-items:center;
+    background:var(--navy2); border:1px solid var(--card-border); border-radius:8px;
+    padding:12px 16px; margin-bottom:8px; cursor:pointer;
+  }
+  .history-item:hover{border-color:var(--orange);}
+  .history-item .del{color:var(--red); background:none; border:none; cursor:pointer; font-size:13px;}
+  .chapter-card{background:var(--navy2); border:1px solid var(--card-border); border-radius:10px; padding:18px; margin-bottom:14px;}
+  .chapter-card h3{color:var(--orange); font-size:17px; margin:0 0 10px;}
+  .chapter-toggle{font-size:12px; color:var(--gray); cursor:pointer; text-decoration:underline; margin-bottom:8px; display:inline-block;}
+  .loading-text{color:var(--gray); font-style:italic; font-size:13px;}
+  .qa-answer{background:var(--navy2); border-left:3px solid var(--orange); padding:10px 14px; margin-top:10px; border-radius:6px; font-size:14px;}
+  .back-link{color:var(--gray); cursor:pointer; font-size:14px; margin-bottom:16px; display:inline-block;}
+  .back-link:hover{color:var(--white);}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <h1>Edu<span>Replay</span></h1>
+  <button id="logoutBtn" class="hidden">Log Out</button>
+</div>
+
+<div class="wrap">
+
+  <div id="authScreen" class="card">
+    <h2 id="authTitle">Log In</h2>
+    <input id="authEmail" type="email" placeholder="Email">
+    <input id="authPassword" type="password" placeholder="Password">
+    <div id="authError" class="error-msg hidden"></div>
+    <button class="primary" id="authSubmitBtn">Log In</button>
+    <p style="margin-top:12px; font-size:13px; color:var(--gray);">
+      <span id="authToggleText">Don't have an account?</span>
+      <button class="link" id="authToggleBtn">Sign Up</button>
+    </p>
+  </div>
+
+  <div id="dashboardScreen" class="hidden">
+    <div class="card">
+      <button class="primary" id="newLectureBtn">+ New Lecture</button>
+    </div>
+    <div id="historyList"></div>
+  </div>
+
+  <div id="newLectureScreen" class="hidden">
+    <span class="back-link" id="backToDashFromNew">&larr; Back</span>
+    <div class="card">
+      <label style="font-size:13px; color:var(--gray);">Gemini API key (get a free one at aistudio.google.com)</label>
+      <input id="apiKeyInput" type="text" placeholder="Paste your Gemini API key">
+      <label style="font-size:13px; color:var(--gray);">Paste your lecture transcript</label>
+      <textarea id="transcriptInput" placeholder="Paste transcript here..."></textarea>
+      <div id="processError" class="error-msg hidden"></div>
+      <button class="primary" id="processBtn">Process Lecture</button>
+    </div>
+  </div>
+
+  <div id="processingScreen" class="hidden card">
+    <p class="loading-text" id="processingStatus">Processing lecture...</p>
+  </div>
+
+  <div id="resultsScreen" class="hidden">
+    <span class="back-link" id="backToDashFromResults">&larr; Back</span>
+    <div class="card"><h2 id="resultsTitle">Lecture</h2></div>
+    <div id="chaptersContainer"></div>
+    <div class="card">
+      <label style="font-size:13px; color:var(--gray);">Ask a question about this lecture</label>
+      <input id="qaInput" type="text" placeholder="e.g. What is a linked list?">
+      <button class="primary" id="qaBtn">Ask</button>
+      <div id="qaAnswer"></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+window.addEventListener("firebase-ready", () => {
+  const {
+    auth, db, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut,
+    onAuthStateChanged, doc, setDoc, getDoc, collection, addDoc, getDocs, deleteDoc,
+    query, orderBy, updateDoc
+  } = window.__fb;
+
+  let currentUser = null;
+  let currentLectureId = null;
+  let currentLectureData = null;
+  let isSignupMode = false;
+
+  function showScreen(id) {
+    ["authScreen","dashboardScreen","newLectureScreen","processingScreen","resultsScreen"]
+      .forEach(s => document.getElementById(s).classList.toggle("hidden", s !== id));
+    document.getElementById("logoutBtn").classList.toggle("hidden", id === "authScreen");
+  }
+
+  onAuthStateChanged(auth, async (user) => {
+    currentUser = user;
+    if (user) { showScreen("dashboardScreen"); await loadHistory(); }
+    else { showScreen("authScreen"); }
+  });
+
+  document.getElementById("authToggleBtn").onclick = () => {
+    isSignupMode = !isSignupMode;
+    document.getElementById("authTitle").textContent = isSignupMode ? "Sign Up" : "Log In";
+    document.getElementById("authSubmitBtn").textContent = isSignupMode ? "Sign Up" : "Log In";
+    document.getElementById("authToggleText").textContent = isSignupMode ? "Already have an account?" : "Don't have an account?";
+    document.getElementById("authToggleBtn").textContent = isSignupMode ? "Log In" : "Sign Up";
+  };
+
+  document.getElementById("authSubmitBtn").onclick = async () => {
+    const email = document.getElementById("authEmail").value.trim();
+    const password = document.getElementById("authPassword").value;
+    const errEl = document.getElementById("authError");
+    errEl.classList.add("hidden");
+    if (!email || !password) { errEl.textContent = "Enter an email and password."; errEl.classList.remove("hidden"); return; }
+    try {
+      if (isSignupMode) {
+        const cred = await createUserWithEmailAndPassword(auth, email, password);
+        await setDoc(doc(db, "users", cred.user.uid), { email, createdAt: new Date().toISOString() });
+      } else {
+        await signInWithEmailAndPassword(auth, email, password);
+      }
+    } catch (e) {
+      const messages = {
+        "auth/email-already-in-use": "That email is already registered  try logging in instead.",
+        "auth/weak-password": "Password must be at least 6 characters.",
+        "auth/invalid-email": "That doesn't look like a valid email.",
+        "auth/wrong-password": "Incorrect email or password.",
+        "auth/user-not-found": "Incorrect email or password.",
+        "auth/invalid-credential": "Incorrect email or password."
+      };
+      errEl.textContent = messages[e.code] || ("Something went wrong: " + e.message);
+      errEl.classList.remove("hidden");
+    }
+  };
+
+  document.getElementById("logoutBtn").onclick = () => signOut(auth);
+
+  async function loadHistory() {
+    const listEl = document.getElementById("historyList");
+    listEl.innerHTML = "<p class='loading-text'>Loading...</p>";
+    const q = query(collection(db, "users", currentUser.uid, "lectures"), orderBy("dateProcessed", "desc"));
+    const snap = await getDocs(q);
+    if (snap.empty) {
+      listEl.innerHTML = "<div class='card empty-state'>No lectures yet  process your first one above.</div>";
+      return;
+    }
+    listEl.innerHTML = "";
+    snap.forEach(docSnap => {
+      const data = docSnap.data();
+      const item = document.createElement("div");
+      item.className = "history-item";
+      const dateStr = data.dateProcessed ? new Date(data.dateProcessed).toLocaleDateString() : "";
+      item.innerHTML = `<span>${escapeHtml(data.title || "Untitled lecture")}  ${dateStr}</span><button class="del">Delete</button>`;
+      item.querySelector("span").onclick = () => openLecture(docSnap.id, data);
+      item.querySelector(".del").onclick = async (e) => {
+        e.stopPropagation();
+        if (confirm("Delete this lecture permanently?")) {
+          await deleteDoc(doc(db, "users", currentUser.uid, "lectures", docSnap.id));
+          loadHistory();
+        }
+      };
+      listEl.appendChild(item);
+    });
+  }
+
+  document.getElementById("newLectureBtn").onclick = () => {
+    document.getElementById("apiKeyInput").value = localStorage.getItem("gemini_key") || "";
+    showScreen("newLectureScreen");
+  };
+  document.getElementById("backToDashFromNew").onclick = () => showScreen("dashboardScreen");
+  document.getElementById("backToDashFromResults").onclick = () => { showScreen("dashboardScreen"); loadHistory(); };
+
+  async function callGemini(apiKey, prompt) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+    });
+    if (!res.ok) {
+      const errBody = await res.text();
+      throw new Error(`Gemini API error (${res.status}): ${errBody.slice(0, 200)}`);
+    }
+    const data = await res.json();
+    return data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  }
+
+  function parseJsonSafe(text) {
+    const cleaned = text.replace(/```json/gi, "").replace(/```/g, "").trim();
+    return JSON.parse(cleaned);
+  }
+
+  document.getElementById("processBtn").onclick = async () => {
+    const apiKey = document.getElementById("apiKeyInput").value.trim();
+    const transcript = document.getElementById("transcriptInput").value.trim();
+    const errEl = document.getElementById("processError");
+    errEl.classList.add("hidden");
+    if (!apiKey) { errEl.textContent = "Add your Gemini API key first."; errEl.classList.remove("hidden"); return; }
+    if (!transcript) { errEl.textContent = "Paste a transcript first."; errEl.classList.remove("hidden"); return; }
+
+    localStorage.setItem("gemini_key", apiKey);
+    showScreen("processingScreen");
+    const statusEl = document.getElementById("processingStatus");
+
+    try {
+      statusEl.textContent = "Generating chapters...";
+      const chapterPrompt = `You are splitting a lecture transcript into topic chapters. Return ONLY valid JSON (no markdown fences), an array of objects with "title" and "content" fields. Use only text present in the transcript below  do not invent or summarize content at this stage, just group it into 2-6 labeled chapters in order.\n\nTranscript:\n${transcript}`;
+      const chapterResponse = await callGemini(apiKey, chapterPrompt);
+      let chapters = parseJsonSafe(chapterResponse);
+      chapters = chapters.map((c, i) => ({ id: "ch" + i, title: c.title, content: c.content, notes: null, quiz: null }));
+
+      statusEl.textContent = "Generating notes...";
+      for (const ch of chapters) {
+        const notesPrompt = `Given this lecture chapter content, write 4-8 concise bullet-point revision notes for exam study. Be specific to this content, avoid generic filler. Return plain text bullet points only.\n\nChapter: ${ch.title}\nContent: ${ch.content}`;
+        ch.notes = await callGemini(apiKey, notesPrompt);
+      }
+
+      statusEl.textContent = "Saving...";
+      const title = chapters[0]?.title || "Untitled Lecture";
+      const lectureData = { title, dateProcessed: new Date().toISOString(), chapters, qaLog: [] };
+      const docRef = await addDoc(collection(db, "users", currentUser.uid, "lectures"), lectureData);
+
+      document.getElementById("transcriptInput").value = "";
+      openLecture(docRef.id, lectureData);
+    } catch (e) {
+      showScreen("newLectureScreen");
+      errEl.textContent = "Something went wrong: " + e.message;
+      errEl.classList.remove("hidden");
+    }
+  };
+
+  function openLecture(lectureId, data) {
+    currentLectureId = lectureId;
+    currentLectureData = data;
+    document.getElementById("resultsTitle").textContent = data.title;
+    document.getElementById("qaAnswer").innerHTML = "";
+    document.getElementById("qaInput").value = "";
+    renderChapters(data.chapters);
+    showScreen("resultsScreen");
+  }
+
+  function renderChapters(chapters) {
+    const container = document.getElementById("chaptersContainer");
+    container.innerHTML = "";
+    chapters.forEach((ch) => {
+      const div = document.createElement("div");
+      div.className = "chapter-card";
+      div.innerHTML = `
+        <h3>${escapeHtml(ch.title)}</h3>
+        <span class="chapter-toggle">Show original text</span>
+        <div class="notes-view">${(ch.notes || "").split("\n").map(l => `<p>${escapeHtml(l)}</p>`).join("")}</div>
+        <div class="original-view hidden"><p>${escapeHtml(ch.content)}</p></div>
+      `;
+      const toggle = div.querySelector(".chapter-toggle");
+      toggle.onclick = () => {
+        const notesView = div.querySelector(".notes-view");
+        const originalView = div.querySelector(".original-view");
+        const showingNotes = !notesView.classList.contains("hidden");
+        notesView.classList.toggle("hidden", showingNotes);
+        originalView.classList.toggle("hidden", !showingNotes);
+        toggle.textContent = showingNotes ? "Show notes" : "Show original text";
+      };
+      container.appendChild(div);
+    });
+  }
+
+  document.getElementById("qaBtn").onclick = async () => {
+    const question = document.getElementById("qaInput").value.trim();
+    const apiKey = localStorage.getItem("gemini_key");
+    const answerEl = document.getElementById("qaAnswer");
+    if (!question) return;
+    if (!apiKey) { answerEl.innerHTML = "<p class='error-msg'>No API key found  process a lecture first.</p>"; return; }
+    answerEl.innerHTML = "<p class='loading-text'>Thinking...</p>";
+    const chaptersText = currentLectureData.chapters
+      .map((c, i) => `[Chapter ${i + 1}: ${c.title}]\n${c.content}`).join("\n\n");
+    const prompt = `Answer the question using ONLY the lecture content below. If the answer is not explicitly present, say "I don't know based on this lecture"  do not guess. Always state which chapter number the answer came from, like "(Source: Chapter 2)".\n\n${chaptersText}\n\nQuestion: ${question}`;
+    try {
+      const answer = await callGemini(apiKey, prompt);
+      answerEl.innerHTML = `<div class="qa-answer">${escapeHtml(answer)}</div>`;
+    } catch (e) {
+      answerEl.innerHTML = `<p class='error-msg'>Error: ${escapeHtml(e.message)}</p>`;
+    }
+  };
+
+  function escapeHtml(str) {
+    const div = document.createElement("div");
+    div.textContent = str || "";
+    return div.innerHTML;
+  }
+});
+</script>
+
+</body>
+</html>
