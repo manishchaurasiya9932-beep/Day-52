@@ -1,0 +1,97 @@
+# EduReplay — System Architecture
+
+Status: Approved Day 2 (System Design). Reflects one approved deviation from the Day 1 PRD: Firestore + Firebase Auth replace localStorage-only persistence, per Day 2 discussion. Hosting remains GitHub Pages (Firebase Hosting was proposed and declined).
+
+## 1. Tech Stack
+
+| Category | Choice | Reasoning |
+|---|---|---|
+| Frontend | HTML/CSS/vanilla JS, no framework, no build step | Matches proven build pattern; nothing new to learn on top of Firebase |
+| Backend | None — Firebase is Backend-as-a-Service | Avoids server code, deployment, and auth-middleware risk for a builder new to backend dev |
+| Database | Firestore | Generous free tier, integrates natively with Firebase Auth security rules |
+| Authentication | Firebase Auth (email/password) | Real accounts without writing session/token code |
+| AI Model/API | Google Gemini API (free tier), called client-side | Zero cost, no card required, confirmed working since Day 2 setup |
+| Hosting | GitHub Pages | Per original PRD; Firebase Hosting swap was proposed and declined |
+| Other tools | Firebase JS SDK via CDN, Git/GitHub | Keeps the no-build-step approach intact |
+
+## 2. Component Diagram
+
+```mermaid
+flowchart TB
+  subgraph Browser["Browser (index.html + app.js)"]
+    UI[UI Layer]
+    Auth_Client[Firebase Auth Client]
+    Firestore_Client[Firestore Client]
+    Gemini_Client[Gemini API Client]
+  end
+  Firebase_Auth[(Firebase Auth Service)]
+  Firestore[(Firestore Database)]
+  Gemini[(Google Gemini API)]
+  GH[GitHub Pages Static Hosting]
+
+  UI --> Auth_Client
+  UI --> Firestore_Client
+  UI --> Gemini_Client
+  Auth_Client --> Firebase_Auth
+  Firestore_Client --> Firestore
+  Gemini_Client --> Gemini
+  GH -.serves static files.-> Browser
+```
+
+## 3. Data Flow — Processing a Lecture
+
+```mermaid
+flowchart LR
+  A[User pastes transcript] --> B[App checks auth state]
+  B -->|not logged in| C[Redirect to Login]
+  B -->|logged in| D[Call Gemini: chapter segmentation]
+  D --> E[Call Gemini: notes per chapter]
+  E --> F[Write lecture doc to Firestore]
+  F --> G[Render chapters + notes in UI]
+```
+
+## 4. Request Lifecycle — Opening a Saved Lecture
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant App as App (browser)
+  participant FA as Firebase Auth
+  participant FS as Firestore
+
+  U->>App: Click history item
+  App->>FA: Check current session
+  FA-->>App: uid confirmed
+  App->>FS: getLecture(uid, lectureId)
+  FS-->>App: Lecture document
+  App-->>U: Render chapters + notes (no Gemini call)
+```
+
+## 5. AI Interaction
+
+```mermaid
+flowchart TB
+  T[Transcript text] --> P1[Prompt: segment into chapters, JSON only]
+  P1 --> G1[Gemini API]
+  G1 --> R1[Parsed chapters array]
+  R1 --> P2[Per chapter: generate notes prompt]
+  P2 --> G2[Gemini API]
+  G2 --> R2[Notes attached to each chapter]
+  R2 --> S[Saved to Firestore]
+```
+
+## 6. External Services
+
+```mermaid
+flowchart LR
+  App[EduReplay App] --> Gemini[Google Gemini API - Free Tier]
+  App --> FBAuth[Firebase Authentication]
+  App --> FBStore[Firestore Database]
+  App -.hosted on.-> Pages[GitHub Pages]
+```
+
+## Notes on Deviations from Day 1 PRD
+
+- **Persistence:** PRD Section 7 specified localStorage only. Approved Day 2 change: Firestore + Firebase Auth, because the user requested real multi-device accounts (not just single-browser history).
+- **Hosting:** Unchanged from PRD — GitHub Pages. Firebase Hosting was proposed for consistency with the new Firebase project and explicitly declined.
+- **API Design:** The PRD implied a traditional API design step. Since there is no custom backend, this was replaced with a Data Access Design (see API.md) documenting Firestore read/write operations and their security rules instead of REST endpoints.
